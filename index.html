@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Зробити фото</title>
+  <style>
+    body{font-family:system-ui,sans-serif;max-width:620px;margin:40px auto;padding:0 18px;color:#202124}
+    main{border:1px solid #ddd;border-radius:16px;padding:22px}
+    video,img{width:100%;max-height:420px;object-fit:contain;background:#111;border-radius:12px;margin-top:12px}
+    button{padding:12px 16px;border:0;border-radius:10px;background:#1769e0;color:white;font-size:16px;margin:8px 6px 8px 0}
+    button:disabled{opacity:.45} .muted{color:#555;font-size:14px}
+    #status{min-height:24px}
+  </style>
+</head>
+<body>
+<main>
+  <h1>Зробити фото</h1>
+  <p>Камера вмикається лише після натискання кнопки та надання дозволу браузеру. Фото буде надіслано власнику бота тільки після твого окремого підтвердження.</p>
+  <button id="start">Увімкнути камеру</button>
+  <video id="video" autoplay playsinline hidden></video>
+  <canvas id="canvas" hidden></canvas>
+  <div>
+    <button id="capture" disabled>Зробити фото</button>
+  </div>
+  <img id="preview" alt="Попередній перегляд фото" hidden>
+  <p id="consent" hidden><label><input type="checkbox" id="agree"> Я погоджуюся надіслати це фото власнику Telegram-бота.</label></p>
+  <button id="send" disabled>Підтвердити й надіслати фото</button>
+  <p id="status" role="status" class="muted"></p>
+</main>
+<script>
+const startBtn=document.querySelector('#start');
+const captureBtn=document.querySelector('#capture');
+const sendBtn=document.querySelector('#send');
+const video=document.querySelector('#video');
+const canvas=document.querySelector('#canvas');
+const preview=document.querySelector('#preview');
+const agree=document.querySelector('#agree');
+const consent=document.querySelector('#consent');
+const status=document.querySelector('#status');
+let stream=null, photoBlob=null;
+
+startBtn.addEventListener('click', async()=>{
+  try {
+    if(!navigator.mediaDevices?.getUserMedia) throw new Error('Потрібен сучасний браузер і HTTPS.');
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});
+    video.srcObject=stream; video.hidden=false; captureBtn.disabled=false;
+    status.textContent='Камера увімкнена. Зроби фото, коли будеш готовий/готова.';
+  } catch(e){status.textContent='Не вдалося відкрити камеру: '+e.message;}
+});
+captureBtn.addEventListener('click',()=>{
+  if(!video.videoWidth) return;
+  canvas.width=video.videoWidth; canvas.height=video.videoHeight;
+  canvas.getContext('2d').drawImage(video,0,0);
+  canvas.toBlob(blob=>{
+    photoBlob=blob; preview.src=URL.createObjectURL(blob); preview.hidden=false;
+    consent.hidden=false; sendBtn.disabled=!agree.checked;
+    status.textContent='Переглянь фото. Надсилання відбудеться лише після підтвердження.';
+    if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+    video.hidden=true; captureBtn.disabled=true;
+  },'image/jpeg',0.9);
+});
+agree.addEventListener('change',()=>sendBtn.disabled=!(agree.checked&&photoBlob));
+sendBtn.addEventListener('click',async()=>{
+  if(!photoBlob||!agree.checked)return;
+  sendBtn.disabled=true; status.textContent='Надсилання…';
+  try{
+    const form=new FormData(); form.append('photo',photoBlob,'photo.jpg');
+    const response=await fetch('/api/send-photo',{method:'POST',body:form});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||'Помилка надсилання');
+    status.textContent='Фото надіслано. Дякуємо!';
+  }catch(e){status.textContent='Не вдалося надіслати: '+e.message;sendBtn.disabled=false;}
+});
+window.addEventListener('beforeunload',()=>{if(stream)stream.getTracks().forEach(t=>t.stop());});
+</script>
+</body>
+</html>
